@@ -1,0 +1,16 @@
+/* KELIR stage: a lacquered shadow-theatre screen, centred on any desktop. */
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #17100d; }
+body {
+  display: grid; place-items: center; min-height: 100vh; overflow: hidden;
+  background:
+    radial-gradient(1100px 620px at 50% 42%, #3a2115 0%, #211410 55%, #120b09 100%);
+  font-family: Georgia, 'Times New Roman', serif;
+}
+#stage { position: relative; width: min(1280px, 100vw); aspect-ratio: 1280 / 800; }
+#game-canvas {
+  display: block; width: 100%; height: 100%; cursor: pointer;
+  box-shadow: 0 24px 80px rgba(0,0,0,.65), 0 0 0 1px #5a3a20;
+  background: #241611;
+}
+#fallback { position: absolute; left: -9999px; }
