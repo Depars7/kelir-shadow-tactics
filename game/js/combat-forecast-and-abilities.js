@@ -1,5 +1,7 @@
 // Combat: the forecast a player reads before committing, and ability resolution.
 // Every modifier is named in forecast.reasons so a miss always explains itself.
+// v2 systems: TEMPO combo (hero crits/kills build tempo; every 2 tempo = +1
+// hero damage, a hero miss or foe crit breaks it) and 3 difficulties.
 import { ABILITIES } from './data-roster-and-maps.js';
 import { coverBonus, hasLineOfSight, inShadow, isFlanking, isLit, manhattan, tileAt, unitAt } from './grid-pathfinding-and-light.js';
 
@@ -16,6 +18,8 @@ export function forecastAttack(state, attacker, defender, ability) {
   if (tileAt(state, attacker.x, attacker.y) === 'B') reasons.push(['Bronze +2 dmg', '#7fd0c0']);
   if (attacker.primed) { crit = 100; reasons.push(['Crit primed!', '#ff9db0']); }
   let dmg = ability.dmg + (attacker.side === 'hero' ? state.mods.damage : 0);
+  if (attacker.side === 'hero' && ability.dmg && state.tempo >= 2) { const tb = Math.floor(state.tempo / 2); dmg += tb; reasons.push(['Tempo combo +' + tb, '#ffd166']); }
+  if (attacker.side === 'foe' && ability.dmg && state.difficulty === 2) { dmg += 1; reasons.push(['Eclipse difficulty +1', '#ff9db0']); }
   if (tileAt(state, attacker.x, attacker.y) === 'B' && ability.dmg) dmg += 2;
   if (attacker.kind === 'boss' && attacker.hp <= attacker.maxHp / 2) { dmg += 2; reasons.push(['Enraged +2', '#ff9db0']); }
   hit = Math.max(25, Math.min(100, hit));
@@ -49,11 +53,14 @@ export function resolveStrike(state, attacker, defender, ability, fx) {
   const roll = state.rng() * 100;
   attacker.primed = false;
   if (roll > f.hit) {
+    if (attacker.side === 'hero' && state.tempo > 0) { state.tempo = 0; fx.log('Tempo broken — the gamelan stumbles.'); }
     const why = f.cover >= 20 ? 'COVER!' : inShadow(state, defender) ? 'IN SHADOW!' : 'MISSED!';
     fx.float(defender, why, '#cfd8dc'); fx.log(`${attacker.short} ${ability.name} — ${why.toLowerCase()} (${Math.round(roll)} vs ${f.hit}%)`);
     fx.sound('whoosh'); return { hit: false, dmg: 0 };
   }
   const crit = state.rng() * 100 < f.crit;
+  if (attacker.side === 'hero' && crit) { state.tempo = Math.min(5, state.tempo + 1); fx.float(attacker, 'TEMPO ' + state.tempo + '/5', '#ffd166'); }
+  if (attacker.side === 'foe' && crit) state.tempo = 0;
   const dmg = crit ? f.critDmg : f.dmg;
   defender.hp -= dmg; defender.flash = 1;
   fx.float(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ffd166' : '#ff8a75');
@@ -111,6 +118,7 @@ function pullUnit(state, to, unit, fx) {
 
 export function killUnit(state, unit, fx) {
   unit.alive = false; unit.hp = 0;
+  if (unit.side === 'foe') state.tempo = Math.min(5, (state.tempo || 0) + 1);
   fx.burst(unit, 34, unit.side === 'hero' ? '#2e9e8f' : '#e2483d');
   fx.float(unit, unit.side === 'hero' ? 'FALLEN' : 'DISSOLVED', '#ffffff');
   fx.sound(unit.side === 'hero' ? 'fall' : 'dissolve');

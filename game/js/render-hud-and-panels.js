@@ -1,5 +1,7 @@
-// HUD: title banner, initiative turn-order ribbon, unit card, ability buttons,
-// combat forecast panel, battle log, legend and full-screen overlays.
+// HUD: title banner with campaign pips + TEMPO combo meter + difficulty chip,
+// initiative turn-order ribbon, unit card, ability buttons, big-number combat
+// forecast panel, battle log, legend and full-screen overlays (title with
+// difficulty select, boon draft, victory rank, help).
 import { ABILITIES, BOONS, MAPS } from './data-roster-and-maps.js';
 import { forecastAttack } from './combat-forecast-and-abilities.js';
 import { inShadow, isLit, terrainAt } from './grid-pathfinding-and-light.js';
@@ -17,12 +19,22 @@ export function drawHeader(ctx, state) {
   ctx.font = '700 15px Georgia, serif'; ctx.fillStyle = '#ffd98a';
   const map = MAPS[state.mapIndex];
   ctx.fillText(map.name + '   ·   Round ' + state.round + '   ·   ' + map.objective, 28, 80);
-  ctx.textAlign = 'right'; ctx.fillStyle = PARCH; ctx.font = '14px Georgia, serif';
-  ctx.fillText('H help · M sound ' + (state.muted ? 'off' : 'on') + ' · Tab next hero', 1252, 50);
+  ctx.textAlign = 'center'; ctx.fillStyle = PARCH; ctx.font = '13px Georgia, serif';
+  ctx.fillText('H help · M sound ' + (state.muted ? 'off' : 'on') + ' · Tab next hero', 640, 34);
+  ctx.textAlign = 'right';
   const foes = state.units.filter(u => u.alive && u.side === 'foe').length;
   const heroes = state.units.filter(u => u.alive && u.side === 'hero').length;
   ctx.fillStyle = '#5ee8d2'; ctx.font = '700 16px Georgia, serif';
   ctx.fillText('Heroes ' + heroes + '  vs  Foes ' + foes, 1252, 80);
+  // Campaign pips (Screens I-IV), difficulty chip and the TEMPO combo meter.
+  ctx.textAlign = 'left'; ctx.font = '700 12px Georgia, serif'; ctx.fillStyle = GOLD;
+  ctx.fillText('CAMPAIGN', 884, 34);
+  for (let i = 0; i < 4; i++) { ctx.fillStyle = i < state.screensCleared ? '#7ed957' : i === state.mapIndex ? '#ffd166' : 'rgba(243,226,184,0.3)'; ctx.beginPath(); ctx.arc(966 + i * 20, 30, 7, 0, 7); ctx.fill(); ctx.fillStyle = INK; ctx.font = '700 9px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(['I','II','III','IV'][i], 966 + i * 20, 33.5); ctx.textAlign = 'left'; ctx.font = '700 12px Georgia, serif'; }
+  ctx.fillStyle = '#ff9db0'; ctx.fillText(['STORY','WAYANG','ECLIPSE'][state.difficulty || 1], 1058, 34);
+  ctx.fillStyle = GOLD; ctx.fillText('TEMPO', 884, 58);
+  for (let i = 0; i < 5; i++) { ctx.fillStyle = i < (state.tempo || 0) ? '#ffd166' : 'rgba(243,226,184,0.22)'; roundRect(ctx, 938 + i * 24, 48, 19, 11, 3); ctx.fill(); }
+  ctx.fillStyle = PARCH; ctx.font = '11.5px Georgia, serif';
+  ctx.fillText('+1 dmg / 2 tempo', 1066, 58);
   ctx.textAlign = 'left';
 }
 
@@ -135,18 +147,18 @@ function drawForecastPanel(ctx, state, x, y, w) {
   const fc = forecastAttack(state, attacker, defender, ability);
   ctx.font = '700 16px Georgia, serif';
   ctx.fillText(attacker.short + ' · ' + ability.name + '  →  ' + defender.short, x + 14, y + 26);
-  ctx.font = '700 30px Georgia, serif'; ctx.fillStyle = fc.hit >= 75 ? '#1d7a3a' : fc.hit >= 55 ? '#b06a00' : '#b03a2e';
+  ctx.font = '700 38px Georgia, serif'; ctx.fillStyle = fc.hit >= 75 ? '#1d7a3a' : fc.hit >= 55 ? '#b06a00' : '#b03a2e';
   ctx.fillText(fc.hit + '%', x + 14, y + 64);
   ctx.font = '13px Georgia, serif'; ctx.fillStyle = INK; ctx.fillText('to hit', x + 16, y + 82);
-  ctx.font = '700 21px Georgia, serif';
-  ctx.fillText(fc.dmg + ' dmg', x + 108, y + 58);
+  ctx.font = '700 26px Georgia, serif';
+  ctx.fillText(fc.dmg + ' dmg', x + 112, y + 58);
   ctx.font = '13px Georgia, serif';
   ctx.fillText('crit ' + fc.crit + '% → ' + fc.critDmg, x + 108, y + 78);
   ctx.fillText('foe HP ' + defender.hp + '/' + defender.maxHp + (fc.dmg >= defender.hp ? '  — LETHAL' : ''), x + 108, y + 96);
   if (fc.counter) { ctx.fillStyle = '#b03a2e'; ctx.font = '700 13px Georgia, serif'; ctx.fillText('Counter: ' + fc.counter.name + ' ' + fc.counter.dmg, x + 14, y + 116); }
-  ctx.font = '11.5px Georgia, serif';
-  fc.reasons.slice(0, 3).forEach(([text], i) => {
-    ctx.fillStyle = '#5a3a16'; ctx.fillText('• ' + text, x + 186, y + 44 + i * 18);
+  ctx.font = '11px Georgia, serif';
+  fc.reasons.slice(0, 4).forEach(([text], i) => {
+    ctx.fillStyle = '#5a3a16'; ctx.fillText('• ' + text, x + 200, y + 42 + i * 17);
   });
   return y + 132;
 }
@@ -177,7 +189,7 @@ export function wrapText(ctx, text, x, y, maxW, lineH, maxLines = 99) {
 // ---- Overlays -------------------------------------------------------------
 export function drawOverlay(ctx, state, time) {
   if (state.phase === 'battle') return;
-  ctx.fillStyle = 'rgba(14,8,6,0.72)'; ctx.fillRect(0, 0, 1280, 800);
+  ctx.fillStyle = state.phase === 'boon' ? 'rgba(14,8,6,0.42)' : 'rgba(14,8,6,0.72)'; ctx.fillRect(0, 0, 1280, 800);
   ctx.textAlign = 'center';
   if (state.phase === 'title') {
     ctx.fillStyle = GOLD; ctx.font = '700 92px Georgia, serif';
@@ -195,7 +207,10 @@ export function drawOverlay(ctx, state, time) {
       ctx.fillStyle = PARCH; ctx.font = '700 14px Georgia, serif';
       ctx.fillText(u.short, 430 + i * 140, 586);
     });
+    ctx.fillStyle = '#ffd98a'; ctx.font = '700 15px Georgia, serif';
+    ctx.fillText('4 heroes · 4 screens · Eclipse boss · boon draft · TEMPO combos · named forecasts', 640, 606);
     pulseButton(ctx, state, 'start', 490, 622, 300, 56, '▶  LIGHT THE FIRST LAMP', time);
+    pulseButton(ctx, state, 'difficulty', 820, 622, 230, 56, 'DIFFICULTY: ' + ['STORY','WAYANG','ECLIPSE'][state.difficulty || 1], time);
     ctx.fillStyle = PARCH; ctx.font = '14px Georgia, serif';
     ctx.fillText('Mouse or keyboard · 1 move · 2–3 abilities · Space wait · H help', 640, 712);
   } else if (state.phase === 'boon') {
@@ -205,7 +220,8 @@ export function drawOverlay(ctx, state, time) {
     ctx.fillText(MAPS[state.mapIndex].name + ' cleared. Choose one blessing before the next screen:', 640, 248);
     BOONS.forEach((boon, i) => {
       const x = 190 + i * 235, y = 320, w = 215, h = 210;
-      ctx.fillStyle = 'rgba(243,226,184,0.97)'; roundRect(ctx, x, y, w, h, 12); ctx.fill();
+      ctx.fillStyle = 'rgba(243,226,184,0.98)'; roundRect(ctx, x, y, w, h, 12); ctx.fill();
+      ctx.fillStyle = ['#c23b2e','#2e9e8f','#7a5fd0','#e8a33d'][i]; roundRect(ctx, x, y, w, 14, 6); ctx.fill(); ctx.fillRect(x, y + 8, w, 6);
       ctx.strokeStyle = GOLD; ctx.lineWidth = 3; roundRect(ctx, x, y, w, h, 12); ctx.stroke();
       ctx.fillStyle = INK; ctx.font = '44px Georgia, serif'; ctx.fillText(boon.icon, x + w / 2, y + 66);
       ctx.font = '700 19px Georgia, serif';

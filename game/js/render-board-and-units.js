@@ -1,5 +1,7 @@
-// Rendering the kelir screen: woven cloth, lamp-light pools, terrain motifs,
-// and the shadow-puppet unit silhouettes (each class a distinct shape).
+// Rendering the kelir screen (v2 art pass): gradient woven cloth, lamp-light
+// pools with rays, star-speckled shadow tiles, beveled lit tiles, terrain
+// motifs, and large costumed shadow-puppet units — gold-trimmed, sash-coloured,
+// glowing eyes, readable name plates and HP bars at thumbnail size.
 import { BOARD_X, BOARD_Y, COLS, ROWS, TILE } from './data-roster-and-maps.js';
 import { isLit, key, tileAt } from './grid-pathfinding-and-light.js';
 
@@ -38,9 +40,18 @@ export function drawBoard(ctx, state, time) {
     const px = BOARD_X + x * TILE, py = BOARD_Y + y * TILE;
     const lit = isLit(state, x, y), tile = tileAt(state, x, y);
     // Lit cloth glows amber; shadow cloth falls to indigo — the core read.
-    ctx.fillStyle = lit ? ((x + y) % 2 ? '#f2d894' : '#ecc97e') : ((x + y) % 2 ? '#5a5570' : '#4c4763');
-    ctx.fillRect(px, py, TILE, TILE);
-    if (!lit) { ctx.fillStyle = 'rgba(24,20,48,0.25)'; ctx.fillRect(px, py, TILE, TILE); }
+    const tg = ctx.createLinearGradient(px, py, px, py + TILE);
+    if (lit) { tg.addColorStop(0, (x + y) % 2 ? '#f7e3a1' : '#f2d894'); tg.addColorStop(1, (x + y) % 2 ? '#e3b96a' : '#dcb05e'); }
+    else { tg.addColorStop(0, (x + y) % 2 ? '#4a4568' : '#403b5c'); tg.addColorStop(1, (x + y) % 2 ? '#2c2747' : '#262140'); }
+    ctx.fillStyle = tg; ctx.fillRect(px, py, TILE, TILE);
+    if (lit) { // beveled top edge catches the lamp
+      ctx.fillStyle = 'rgba(255,248,214,0.55)'; ctx.fillRect(px + 1, py + 1, TILE - 2, 3);
+      ctx.fillStyle = 'rgba(120,72,20,0.28)'; ctx.fillRect(px + 1, py + TILE - 4, TILE - 2, 3);
+    } else { // stars + a faint crescent: shadow is a place, not a blank
+      ctx.fillStyle = 'rgba(220,228,255,0.75)';
+      for (let i = 0; i < 4; i++) { const sx = px + 9 + ((x * 37 + y * 17 + i * 23) % 50), sy = py + 8 + ((x * 13 + y * 29 + i * 19) % 50); ctx.beginPath(); ctx.arc(sx, sy, i ? 1.1 : 1.7, 0, 7); ctx.fill(); }
+      if ((x * 3 + y) % 5 === 0) { ctx.fillStyle = 'rgba(190,205,255,0.34)'; ctx.font = '15px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('☾', px + TILE - 13, py + 19); ctx.textAlign = 'left'; }
+    }
     // Woven threads.
     ctx.strokeStyle = lit ? 'rgba(138,90,36,0.20)' : 'rgba(20,16,40,0.35)';
     ctx.lineWidth = 1;
@@ -165,26 +176,40 @@ export function drawOverlays(ctx, state, time) {
 }
 
 // ---- Shadow-puppet silhouettes -------------------------------------------
-export function drawUnit(ctx, unit, time) {
+export function drawUnit(ctx, unit, time, skipBadge = false) {
   if (!unit.alive) return;
   const { px, py } = tileCenter(unit.x, unit.y);
   const x = px + (unit.animX || 0), y = py + (unit.animY || 0);
   const bob = Math.sin(time * 2.6 + unit.seed) * 1.8;
-  const big = unit.kind === 'boss' ? 1.42 : unit.kind === 'golem' || unit.kind === 'raksa' ? 1.14 : 1;
+  const big = unit.kind === 'boss' ? 1.58 : unit.kind === 'golem' || unit.kind === 'raksa' ? 1.28 : 1.16;
   ctx.save(); ctx.translate(x, y + bob); ctx.scale(big * (unit.face || 1), big);
   // Ground shadow + side ring.
   ctx.fillStyle = 'rgba(20,12,8,0.4)';
   ctx.beginPath(); ctx.ellipse(0, 26, 24, 7, 0, 0, 7); ctx.fill();
   ctx.strokeStyle = unit.side === 'hero' ? '#2e9e8f' : '#c23b2e'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.ellipse(0, 25, 25, 8, 0, 0, 7); ctx.stroke();
+  // Warm rim light: a gold ghost of the silhouette offset toward the lamp.
+  ctx.save(); ctx.translate(-2.4, -1.6);
+  ctx.fillStyle = 'rgba(255,183,77,0.55)'; ctx.strokeStyle = 'rgba(255,183,77,0.55)';
+  drawSilhouette(ctx, unit); ctx.restore();
   ctx.fillStyle = unit.flash > 0 ? '#fff2df' : INK;
   ctx.strokeStyle = unit.flash > 0 ? '#fff2df' : INK;
   drawSilhouette(ctx, unit);
-  // Gold trim + coloured sash identify class at thumbnail size.
-  ctx.fillStyle = unit.sash; ctx.fillRect(-9, 6, 18, 5);
-  ctx.fillStyle = GOLD; ctx.fillRect(-9, 11, 18, 2.2);
+  // Costume: sash-coloured chest panel, gold medallion, patterned skirt band.
+  ctx.globalAlpha = 0.88; ctx.fillStyle = unit.sash; ctx.fillRect(-6.5, -4, 13, 9); ctx.globalAlpha = 1;
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(0, 0.5, 2.9, 0, 7); ctx.fill();
+  ctx.fillStyle = unit.sash; ctx.fillRect(-10, 13, 20, 6);
+  ctx.fillStyle = '#fff3d6';
+  for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(i * 4.4, 16, 1.25, 0, 7); ctx.fill(); }
+  ctx.fillStyle = GOLD; ctx.fillRect(-11, 19, 22, 2.2);
+  // Glowing eyes: teal heroes, ember foes — side reads instantly.
+  ctx.fillStyle = unit.side === 'hero' ? '#7df9e8' : '#ffb03a';
+  const eyeY = unit.kind === 'thief' ? -15 : unit.kind === 'boss' || unit.kind === 'raksa' ? -24 : -21;
+  const eyeX = unit.kind === 'thief' ? 10 : unit.kind === 'bell' ? 8 : unit.kind === 'dancer' ? 2 : 0;
+  ctx.beginPath(); ctx.arc(eyeX - 3.2, eyeY, 1.7, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(eyeX + 3.2, eyeY, 1.7, 0, 7); ctx.fill();
   ctx.restore();
-  if (!unit.noBadge) drawUnitBadge(ctx, unit, x, y);
+  if (!unit.noBadge && !skipBadge) drawUnitBadge(ctx, unit, x, y);
 }
 
 function drawSilhouette(ctx, u) {
@@ -277,22 +302,25 @@ function drawSilhouette(ctx, u) {
   ctx.lineCap = 'butt';
 }
 
-function drawUnitBadge(ctx, unit, x, y) {
+export function drawUnitBadge(ctx, unit, x, y) {
   // Name plate, HP bar, AP pips and status letters — readable when shrunk.
-  ctx.font = '700 10.5px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.font = '700 13px Georgia, serif'; ctx.textAlign = 'center';
   const label = unit.short;
-  const w = Math.max(46, ctx.measureText(label).width + 12);
-  ctx.fillStyle = unit.side === 'hero' ? 'rgba(16,52,48,0.88)' : 'rgba(74,20,16,0.88)';
-  roundRect(ctx, x - w / 2, y + 30, w, 15, 4); ctx.fill();
-  ctx.fillStyle = '#fff3d6'; ctx.fillText(label, x, y + 41);
-  const bw = 46, frac = Math.max(0, unit.hp / unit.maxHp);
-  ctx.fillStyle = 'rgba(20,12,8,0.75)'; ctx.fillRect(x - bw / 2 - 1, y - 44, bw + 2, 7);
+  const w = Math.max(58, ctx.measureText(label).width + 16);
+  ctx.fillStyle = unit.side === 'hero' ? 'rgba(13,64,58,0.95)' : 'rgba(92,22,17,0.95)';
+  roundRect(ctx, x - w / 2, y + 31, w, 19, 5); ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 1.4; roundRect(ctx, x - w / 2, y + 31, w, 19, 5); ctx.stroke();
+  ctx.fillStyle = '#fff3d6'; ctx.fillText(label, x, y + 45);
+  const bw = 58, frac = Math.max(0, unit.hp / unit.maxHp);
+  ctx.fillStyle = 'rgba(16,10,6,0.88)'; roundRect(ctx, x - bw / 2 - 1.5, y - 52, bw + 3, 13, 4); ctx.fill();
   ctx.fillStyle = frac > 0.5 ? '#7ed957' : frac > 0.25 ? '#ffb84d' : '#e2483d';
-  ctx.fillRect(x - bw / 2, y - 43, bw * frac, 5);
-  ctx.font = '700 9px Georgia, serif'; ctx.fillStyle = '#fff';
-  ctx.fillText(unit.hp + '/' + unit.maxHp, x, y - 37.5);
+  if (frac > 0) { roundRect(ctx, x - bw / 2, y - 50.5, Math.max(6, bw * frac), 10, 3); ctx.fill(); }
+  ctx.font = '700 10.5px Georgia, serif'; ctx.fillStyle = '#fff';
+  ctx.strokeStyle = 'rgba(16,10,6,0.9)'; ctx.lineWidth = 3;
+  ctx.strokeText(unit.hp + '/' + unit.maxHp, x, y - 41.5);
+  ctx.fillText(unit.hp + '/' + unit.maxHp, x, y - 41.5);
   for (let i = 0; i < unit.ap; i++) {
-    ctx.fillStyle = '#5ee8d2'; ctx.beginPath(); ctx.arc(x - 8 + i * 9, y - 50, 3.2, 0, 7); ctx.fill();
+    ctx.fillStyle = '#5ee8d2'; ctx.beginPath(); ctx.arc(x - 8 + i * 9, y - 59, 3.6, 0, 7); ctx.fill();
   }
   const tags = [];
   if (unit.status.bleed) tags.push(['BLD', '#ff6b81']);

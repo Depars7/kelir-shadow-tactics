@@ -1,4 +1,5 @@
-// KELIR — Shadow Tactics of the Lamplight War, entered for the turn-based tactics bounty.
+// KELIR II — Shadow-Puppet Tactics: Crit From Darkness (4 heroes, 4-map campaign,
+// Eclipse boss, boon draft, TEMPO combos, named forecasts), entered for the tactics bounty.
 // The game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and

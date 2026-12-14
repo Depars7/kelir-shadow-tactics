@@ -4,7 +4,7 @@ import { ABILITIES, BOARD_X, BOARD_Y, BOONS, COLS, FOES, HEROES, MAPS, ROWS, TIL
 import { forecastAttack, killUnit, resolveStrike, validTargets } from './combat-forecast-and-abilities.js';
 import { planEnemyActivation } from './enemy-ai-utility.js';
 import { hasLineOfSight, inShadow, isLit, key, manhattan, pathTo, rangeTiles, reachableTiles, tileAt, unitAt } from './grid-pathfinding-and-light.js';
-import { drawBoard, drawOverlays, drawTheatreBackdrop, drawUnit, tileCenter } from './render-board-and-units.js';
+import { drawBoard, drawOverlays, drawTheatreBackdrop, drawUnit, drawUnitBadge, tileCenter } from './render-board-and-units.js';
 import { drawHeader, drawOverlay, drawSidePanel, drawTurnRibbon } from './render-hud-and-panels.js';
 import { isMuted, playSound, toggleMute, unlockAudio } from './audio-gamelan-synth.js';
 
@@ -17,7 +17,7 @@ const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 42
 const state = {
   phase: 'title', mapIndex: 0, round: 1, totalRounds: 0, kills: 0, screensCleared: 0,
   rows: MAPS[0].rows, units: [], order: [], activeIndex: 0, animating: false,
-  mods: { damage: 0, accuracy: 0, shadowCrit: 0, move: 0 },
+  mods: { damage: 0, accuracy: 0, shadowCrit: 0, move: 0 }, tempo: 0, difficulty: 1,
   log: [], particles: [], floats: [], shake: 0, muted: false, rng,
   ui: { mode: null, moveTiles: null, rangeTiles: null, aoeTiles: null, path: null, hover: null, forecast: null, inspect: null, buttons: [], cursor: { x: 1, y: 7 } },
 };
@@ -49,7 +49,8 @@ function loadMap(index, keepHeroes) {
     if (keepHeroes && hero.alive) hero.hp = Math.min(hero.maxHp, hero.hp + Math.ceil(hero.maxHp / 2));
     if (!hero.alive) { hero.alive = true; hero.hp = Math.ceil(hero.maxHp / 2); } // the tale revives its puppets
   });
-  const foes = MAPS[index].foes.map(([kind, x, y], i) => makeUnit(FOES[kind], 'foe', x, y, i));
+  const foeHpScale = [0.85, 1, 1.25][state.difficulty];
+  const foes = MAPS[index].foes.map(([kind, x, y], i) => { const f = makeUnit(FOES[kind], 'foe', x, y, i); f.maxHp = Math.round(f.maxHp * foeHpScale); f.hp = f.maxHp; return f; });
   state.units = [...heroRoster, ...foes];
   state.log = [MAPS[index].intro];
   startRound();
@@ -333,7 +334,8 @@ canvas.addEventListener('click', e => {
 });
 
 function pressButton(id) {
-  if (id === 'start') { state.phase = 'battle'; loadMap(0, false); playSound('gong'); return; }
+  if (id === 'start') { state.phase = 'battle'; state.tempo = 0; loadMap(0, false); playSound('gong'); return; }
+  if (id === 'difficulty') { state.difficulty = (state.difficulty + 1) % 3; playSound('pluck'); return; }
   if (id === 'restart') { heroRoster = null; state.phase = 'battle'; loadMap(0, false); return; }
   if (id === 'close-help') { state.phase = state.returnPhase || 'battle'; return; }
   if (id.startsWith('boon:')) { applyBoon(id.slice(5)); return; }
@@ -387,7 +389,7 @@ function stageShot(name) {
     const foes = state.units.filter(u => u.side === 'foe');
     Object.assign(foes[0], { x: 5, y: 3, hp: 21 });           // golem, in keris reach
     Object.assign(foes[1], { x: 8, y: 5, hp: 9 });            // witch, lit
-    Object.assign(foes[2], { x: 6, y: 2, hp: 14 });           // raksa
+    Object.assign(foes[2], { x: 8, y: 2, hp: 14 });           // raksa, clear of the crit
     foes[2].status.bleed = 2;
     state.order = [...state.units].sort((a, b) => b.spd - a.spd);
     state.activeIndex = state.units.indexOf(dancer); dancer.ap = 2;
@@ -398,7 +400,10 @@ function stageShot(name) {
     state.ui.forecast = { attacker: dancer, defender: foes[0], ability: ABILITIES.keris };
     state.log = ['Sari steps through shadow — crit primed.', 'Bima rings Tempo for Layang: +4 HP, +1 AP.', 'Ash Witch burns Bima for 5.'];
     Object.assign(foes[3], { x: 11, y: 2, hp: 12 }); Object.assign(foes[4], { x: 9, y: 1, hp: 14 });
-    fx.burst(foes[0], 10, '#ffd166');
+    state.tempo = 4; foes[0].flash = 0.9;
+    fx.burst(foes[0], 30, '#ffd166'); fx.burst(dancer, 14, '#5ee8d2');
+    { const c = tileCenter(foes[0].x, foes[0].y); state.floats.push({ x: c.px - 74, y: c.py - 78, text: 'CRIT -12!', color: '#ffd166', life: 9, big: true }); }
+    state.log = ['Sari crits from shadow — TEMPO 4/5!', 'Bima rings Tempo for Layang: +4 HP, +1 AP.', 'Ash Witch burns Bima for 5.'];
   } else if (name === 'volley') {
     loadMap(1, false); state.phase = 'battle'; state.round = 2;
     const [dancer, archer, bell, dalang] = heroRoster;
@@ -416,7 +421,9 @@ function stageShot(name) {
     state.ui.inspect = archer;
     selectMode('volley');
     updateHover({ x: 7, y: 4 });
-    state.log = ['Layang pins the Mask Thief — move halved.', 'Ki Dalang drags a thief into lamplight.', 'Kite Volley ready: cross of five tiles.'];
+    state.tempo = 3;
+    for (const f of [foes[0], foes[1], foes[2]]) { f.flash = 0.85; fx.burst(f, 16, '#ffb59d'); const c = tileCenter(f.x, f.y); state.floats.push({ x: c.px + 20, y: c.py - 80, text: '-6', color: '#ffb59d', life: 9, big: true }); }
+    state.log = ['Kite Volley rakes three masks at once!', 'Layang pins the Mask Thief — move halved.', 'Ki Dalang drags a thief into lamplight.'];
   } else if (name === 'boss') {
     loadMap(3, false); state.phase = 'battle'; state.round = 5;
     const [dancer, archer, bell, dalang] = heroRoster;
@@ -438,7 +445,9 @@ function stageShot(name) {
     state.ui.forecast = { attacker: bell, defender: foes[0], ability: ABILITIES.gong };
     state.ui.hover = { x: 6, y: 3 };
     state.log = ['The Eclipse Raksa enrages below half HP!', 'Sari bleeds the Hollow Raksa.', 'Bima readies Gong Toll — stun and shove.'];
-    fx.burst(foes[0], 16, '#ff9db0');
+    state.tempo = 5; foes[0].flash = 0.7;
+    fx.burst(foes[0], 34, '#ff9db0'); fx.burst(bell, 18, '#ffd166');
+    { const c = tileCenter(foes[0].x, foes[0].y); state.floats.push({ x: c.px, y: c.py - 84, text: 'ENRAGED!', color: '#ff9db0', life: 9, big: true }); }
   } else if (name === 'boon') {
     loadMap(1, false); state.phase = 'boon'; state.screensCleared = 2; state.ui.inspect = heroRoster[0]; state.activeIndex = state.units.indexOf(heroRoster[0]); heroRoster[0].ap = 2; state.log = ['Market of Masks cleared — every thief dissolved.'];
     state.units.filter(u => u.side === 'foe').forEach(u => { u.alive = false; });
@@ -467,14 +476,18 @@ function frame(now) {
   drawTurnRibbon(ctx, state, time);
   drawBoard(ctx, state, time);
   drawOverlays(ctx, state, time);
-  [...state.units].sort((a, b) => a.y - b.y).forEach(u => drawUnit(ctx, u, time));
+  const sortedUnits = [...state.units].sort((a, b) => a.y - b.y);
+  sortedUnits.forEach(u => drawUnit(ctx, u, time, true));
+  // Badges last: a front unit never hides the name plate behind it.
+  sortedUnits.forEach(u => { if (u.alive && !u.noBadge) { const c = tileCenter(u.x, u.y); drawUnitBadge(ctx, u, c.px + (u.animX || 0), c.py + (u.animY || 0)); } });
   for (const p of state.particles) {
     ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  ctx.textAlign = 'center'; ctx.font = '700 19px Georgia, serif';
+  ctx.textAlign = 'center';
   for (const f of state.floats) {
+    ctx.font = '700 ' + (f.big ? 34 : 19) + 'px Georgia, serif';
     ctx.globalAlpha = Math.min(1, f.life);
     ctx.strokeStyle = 'rgba(20,12,8,0.85)'; ctx.lineWidth = 4; ctx.strokeText(f.text, f.x, f.y);
     ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
